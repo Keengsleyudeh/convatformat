@@ -5,6 +5,7 @@ export type ConversionErrorCode =
   | "INVALID_STRUCTURE"
   | "UNSUPPORTED_CONVERSION"
   | "EXPORT_ERROR"
+  | "CANCELLED"
   | "UNKNOWN_ERROR";
 
 export class ConversionError extends Error {

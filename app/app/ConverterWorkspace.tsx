@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { adapters } from "../../converters";
-import { convert } from "../../core/conversion";
+import { convert, streamConversion } from "../../core/conversion";
 import { detectFormat } from "../../core/detection";
 import { ConversionError } from "../../core/errors";
 import type { FormatId, ParsedData } from "../../core/dataset/types";
@@ -11,8 +11,11 @@ import { formatRegistry } from "../../core/formats";
 import { getCompatibleTargets } from "../../core/formats";
 import type { ConversionResult } from "../../core/formats/types";
 import { downloadConversion, formatBytes } from "../../lib/download";
+import { canStreamSave, createFileStreamSink } from "../../lib/stream-save";
 
 const supportedAccept = ".csv,.json,.jsonl,.ndjson,.tsv,.txt";
+const LARGE_FILE_THRESHOLD = 250 * 1024 * 1024;
+const streamableFormats: FormatId[] = ["csv", "tsv", "txt", "jsonl"];
 
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return "null";
@@ -22,6 +25,7 @@ function displayValue(value: unknown): string {
 
 export default function ConverterWorkspace() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const conversionController = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [sourceFormat, setSourceFormat] = useState<FormatId | null>(null);
   const [detectedReason, setDetectedReason] = useState("");
@@ -33,19 +37,23 @@ export default function ConverterWorkspace() {
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
   const [result, setResult] = useState<ConversionResult | null>(null);
+  const [streamedResult, setStreamedResult] = useState<{ filename: string; rowsWritten: number } | null>(null);
+  const [progress, setProgress] = useState(0);
 
   async function loadFile(nextFile: File | undefined) {
     if (!nextFile) return;
     setFile(nextFile);
     setParsed(null);
     setResult(null);
+    setStreamedResult(null);
     setError("");
+    setProgress(0);
     setStatus("detecting");
     try {
       const detection = await detectFormat(nextFile);
       const adapter = adapters[detection.format];
       if (!adapter) throw new ConversionError("UNSUPPORTED_FORMAT", "This file format is not available yet.");
-      const nextParsed = await adapter.parse(nextFile, { delimiter: detection.delimiter });
+      const nextParsed = nextFile.size > LARGE_FILE_THRESHOLD ? null : await adapter.parse(nextFile, { delimiter: detection.delimiter });
       const compatible = getCompatibleTargets(detection.format);
       setSourceFormat(detection.format);
       setDetectedReason(detection.reason);
@@ -62,21 +70,50 @@ export default function ConverterWorkspace() {
     if (!file || !sourceFormat) return;
     setStatus("converting");
     setError("");
+    conversionController.current = new AbortController();
     try {
+      if (file.size > LARGE_FILE_THRESHOLD) {
+        if (!streamableFormats.includes(sourceFormat) || !streamableFormats.includes(targetFormat)) {
+          throw new ConversionError("UNSUPPORTED_CONVERSION", "Large-file mode currently supports CSV, TSV, TXT, and JSONL conversions only.");
+        }
+        if (!canStreamSave()) {
+          throw new ConversionError("EXPORT_ERROR", "This large file needs a Chromium-based browser so Convatformat can write directly to disk without keeping the output in memory.");
+        }
+        const outputName = `${file.name.replace(/\.[^./\\]+$/, "") || "converted-file"}.${targetFormat}`;
+        const sink = await createFileStreamSink(outputName, targetFormat === "jsonl" ? "application/x-ndjson" : "text/plain");
+        try {
+          const nextStreamedResult = await streamConversion({ file, sourceFormat: sourceFormat as "csv" | "tsv" | "txt" | "jsonl", targetFormat: targetFormat as "csv" | "tsv" | "txt" | "jsonl", sink, delimiter, signal: conversionController.current.signal, onProgress: setProgress });
+          setStreamedResult({ filename: nextStreamedResult.filename, rowsWritten: nextStreamedResult.rowsWritten });
+          setStatus("complete");
+          return;
+        } catch (cause) {
+          await sink.abort(cause);
+          throw cause;
+        }
+      }
       const nextResult = await convert({ file, sourceFormat, targetFormat, parseOptions: { delimiter }, writeOptions: { delimiter, pretty } });
       setResult(nextResult);
       setStatus("complete");
     } catch (cause) {
       setStatus("error");
       setError(cause instanceof ConversionError ? cause.userMessage : "We couldn't convert this file. Try a different output format.");
+    } finally {
+      conversionController.current = null;
     }
   }
 
+  function cancelConversion() {
+    conversionController.current?.abort();
+  }
+
   function reset() {
+    conversionController.current?.abort();
     setFile(null);
     setSourceFormat(null);
     setParsed(null);
     setResult(null);
+    setStreamedResult(null);
+    setProgress(0);
     setError("");
     setStatus("idle");
     if (inputRef.current) inputRef.current.value = "";
@@ -86,6 +123,8 @@ export default function ConverterWorkspace() {
   const columns = parsed?.kind === "tabular" ? parsed.columns : [];
   const targets = sourceFormat ? getCompatibleTargets(sourceFormat) : [];
   const isBusy = status === "detecting" || status === "converting";
+  const isLargeFile = Boolean(file && file.size > LARGE_FILE_THRESHOLD);
+  const largeFileSupported = Boolean(sourceFormat && streamableFormats.includes(sourceFormat) && streamableFormats.includes(targetFormat));
 
   return (
     <main className="workspace-shell">
@@ -113,8 +152,10 @@ export default function ConverterWorkspace() {
             <section className="workspace-panel file-panel">
               <div className="panel-heading"><div><p className="eyebrow">Input file</p><h2>{file.name}</h2></div><button className="quiet-button" type="button" onClick={reset}>Remove</button></div>
               <div className="file-meta"><span>{formatBytes(file.size)}</span>{sourceFormat ? <span>{formatRegistry.get(sourceFormat)?.name}</span> : null}<span>{status === "detecting" ? "Detecting..." : detectedReason}</span></div>
+              {isLargeFile ? <div className="large-file-notice" role="status"><strong>Large-file mode</strong><span>This file is processed in chunks and written directly to disk. Preview is disabled to protect browser memory.</span>{sourceFormat && !streamableFormats.includes(sourceFormat) ? <span>Streaming is currently available for CSV, TSV, TXT, and JSONL only.</span> : null}</div> : null}
               {status === "error" ? <div className="status-message status-error" role="alert">{error}</div> : null}
               {parsed?.kind === "structured" ? <div className="structured-preview"><span className="preview-kicker">Structured data</span><pre>{JSON.stringify(parsed.value, null, 2).slice(0, 2400)}</pre></div> : null}
+              {isLargeFile && status === "converting" ? <div className="stream-progress" role="status"><div><strong>Streaming conversion</strong><span>{progress}% of input read</span></div><progress max="100" value={progress} /></div> : null}
               {parsed?.kind === "tabular" ? <div className="preview-wrap"><div className="preview-heading"><div><p className="eyebrow">Dataset preview</p><strong>{parsed.metadata.rowCount?.toLocaleString()} rows · {parsed.metadata.columnCount} columns</strong></div><span>Showing {Math.min(rows.length, 100)} rows</span></div><div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column.id}>{column.name}</th>)}</tr></thead><tbody>{rows.slice(0, 100).map((row, rowIndex) => <tr key={rowIndex}>{columns.map((column) => <td key={column.id}>{displayValue(row[column.name])}</td>)}</tr>)}</tbody></table></div></div> : null}
             </section>
             <section className="workspace-panel conversion-panel">
@@ -125,7 +166,9 @@ export default function ConverterWorkspace() {
               {targetFormat === "json" ? <label className="checkbox-label"><input type="checkbox" checked={pretty} onChange={(event) => setPretty(event.target.checked)} /> Pretty-print JSON</label> : null}
               {status === "error" ? <div className="status-message status-error" role="alert">{error}</div> : null}
               {status === "complete" && result ? <div className="status-message status-success" role="status"><strong>Conversion complete</strong><span>{result.filename} · {formatBytes(result.size)}</span><button className="button button-primary" type="button" onClick={() => downloadConversion(result)}>Download file <span aria-hidden="true">-&gt;</span></button></div> : null}
-              {status !== "complete" ? <button className="button button-primary convert-button" type="button" onClick={() => void handleConvert()} disabled={isBusy || !targets.length}>{status === "converting" ? "Converting..." : "Convert & download"}<span aria-hidden="true">-&gt;</span></button> : <button className="button button-outline convert-button" type="button" onClick={reset}>Convert another file</button>}
+              {status === "complete" && streamedResult ? <div className="status-message status-success" role="status"><strong>Conversion complete</strong><span>{streamedResult.filename} · {streamedResult.rowsWritten.toLocaleString()} rows written directly to disk</span></div> : null}
+              {isLargeFile && sourceFormat && !largeFileSupported && status !== "error" ? <div className="status-message status-error" role="alert">Large-file mode does not support this input/output combination yet.</div> : null}
+              {status !== "complete" ? <button className={`button ${status === "converting" && isLargeFile ? "button-outline" : "button-primary"} convert-button`} type="button" onClick={() => status === "converting" && isLargeFile ? cancelConversion() : void handleConvert()} disabled={isBusy && !isLargeFile || !targets.length || isLargeFile && !largeFileSupported}>{status === "converting" ? isLargeFile ? "Cancel conversion" : "Converting..." : isLargeFile ? "Convert & save to disk" : "Convert & download"}<span aria-hidden="true">-&gt;</span></button> : <button className="button button-outline convert-button" type="button" onClick={reset}>Convert another file</button>}
               <p className="panel-note">Conversion happens locally in this browser. Dataset values are not uploaded or stored.</p>
             </section>
           </div>
