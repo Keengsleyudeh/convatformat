@@ -4,6 +4,7 @@ import type { FormatId } from "../dataset/types";
 
 const extensionMap: Record<string, FormatId> = {
   csv: "csv", json: "json", jsonl: "jsonl", ndjson: "jsonl", tsv: "tsv", txt: "txt",
+  xlsx: "xlsx", xls: "xls", yaml: "yaml", yml: "yaml", xml: "xml",
 };
 
 function extensionOf(name: string): string {
@@ -28,6 +29,9 @@ function detectDelimiter(text: string): string | undefined {
 export async function detectFormat(file: File): Promise<DetectionResult> {
   const extension = extensionOf(file.name);
   const extensionFormat = extensionMap[extension];
+  if (extensionFormat === "xlsx" || extensionFormat === "xls" || extensionFormat === "yaml" || extensionFormat === "xml") {
+    return { format: extensionFormat, confidence: "high", reason: `${extensionFormat.toUpperCase()} extension detected` };
+  }
   const text = await file.slice(0, 64 * 1024).text();
   const trimmed = text.trim();
 

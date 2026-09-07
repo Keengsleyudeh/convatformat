@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { adapters } from "../../converters";
+import { getSpreadsheetSheetNames } from "../../converters/xlsx/adapter";
 import { convert, streamConversion } from "../../core/conversion";
 import { detectFormat } from "../../core/detection";
 import { ConversionError } from "../../core/errors";
@@ -13,7 +14,7 @@ import type { ConversionResult } from "../../core/formats/types";
 import { downloadConversion, formatBytes } from "../../lib/download";
 import { canStreamSave, createFileStreamSink } from "../../lib/stream-save";
 
-const supportedAccept = ".csv,.json,.jsonl,.ndjson,.tsv,.txt";
+const supportedAccept = ".csv,.json,.jsonl,.ndjson,.tsv,.txt,.xlsx,.xls,.yaml,.yml,.xml";
 const LARGE_FILE_THRESHOLD = 250 * 1024 * 1024;
 const streamableFormats: FormatId[] = ["csv", "tsv", "txt", "jsonl"];
 
@@ -39,6 +40,8 @@ export default function ConverterWorkspace() {
   const [result, setResult] = useState<ConversionResult | null>(null);
   const [streamedResult, setStreamedResult] = useState<{ filename: string; rowsWritten: number } | null>(null);
   const [progress, setProgress] = useState(0);
+  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  const [selectedSheet, setSelectedSheet] = useState("");
 
   async function loadFile(nextFile: File | undefined) {
     if (!nextFile) return;
@@ -53,16 +56,34 @@ export default function ConverterWorkspace() {
       const detection = await detectFormat(nextFile);
       const adapter = adapters[detection.format];
       if (!adapter) throw new ConversionError("UNSUPPORTED_FORMAT", "This file format is not available yet.");
-      const nextParsed = nextFile.size > LARGE_FILE_THRESHOLD ? null : await adapter.parse(nextFile, { delimiter: detection.delimiter });
+      const nextSheetNames = detection.format === "xlsx" || detection.format === "xls" ? await getSpreadsheetSheetNames(nextFile) : [];
+      const nextSelectedSheet = nextSheetNames[0] ?? "";
+      const nextParsed = nextFile.size > LARGE_FILE_THRESHOLD ? null : await adapter.parse(nextFile, { delimiter: detection.delimiter, sheetName: nextSelectedSheet });
       const compatible = getCompatibleTargets(detection.format);
       setSourceFormat(detection.format);
       setDetectedReason(detection.reason);
       setTargetFormat(compatible[0] ?? "json");
       setParsed(nextParsed);
+      setSheetNames(nextSheetNames);
+      setSelectedSheet(nextSelectedSheet);
       setStatus("ready");
     } catch (cause) {
       setStatus("error");
       setError(cause instanceof ConversionError ? cause.userMessage : "We couldn't read this file. Check its format and try again.");
+    }
+  }
+
+  async function changeSheet(sheetName: string) {
+    if (!file || !sourceFormat || (sourceFormat !== "xlsx" && sourceFormat !== "xls")) return;
+    setSelectedSheet(sheetName);
+    setStatus("detecting");
+    try {
+      const nextParsed = await adapters[sourceFormat].parse(file, { sheetName });
+      setParsed(nextParsed);
+      setStatus("ready");
+    } catch (cause) {
+      setStatus("error");
+      setError(cause instanceof ConversionError ? cause.userMessage : "We couldn't read that spreadsheet sheet.");
     }
   }
 
@@ -110,6 +131,8 @@ export default function ConverterWorkspace() {
     conversionController.current?.abort();
     setFile(null);
     setSourceFormat(null);
+    setSheetNames([]);
+    setSelectedSheet("");
     setParsed(null);
     setResult(null);
     setStreamedResult(null);
@@ -145,13 +168,14 @@ export default function ConverterWorkspace() {
             <span className="upload-icon" aria-hidden="true">&#8593;</span>
             <strong>{isDragging ? "Release to upload" : "Drop your file here"}</strong>
             <span>or browse from your device</span>
-            <small>CSV · JSON · JSONL · TSV · TXT</small>
+            <small>CSV · JSON · JSONL · TSV · TXT · XLSX · YAML · XML</small>
           </label>
         ) : (
           <div className="workspace-grid">
             <section className="workspace-panel file-panel">
               <div className="panel-heading"><div><p className="eyebrow">Input file</p><h2>{file.name}</h2></div><button className="quiet-button" type="button" onClick={reset}>Remove</button></div>
               <div className="file-meta"><span>{formatBytes(file.size)}</span>{sourceFormat ? <span>{formatRegistry.get(sourceFormat)?.name}</span> : null}<span>{status === "detecting" ? "Detecting..." : detectedReason}</span></div>
+              {sheetNames.length > 1 ? <label className="sheet-picker" htmlFor="sheet-name"><span>Workbook sheet</span><select id="sheet-name" value={selectedSheet} onChange={(event) => void changeSheet(event.target.value)}>{sheetNames.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}</select></label> : null}
               {isLargeFile ? <div className="large-file-notice" role="status"><strong>Large-file mode</strong><span>This file is processed in chunks and written directly to disk. Preview is disabled to protect browser memory.</span>{sourceFormat && !streamableFormats.includes(sourceFormat) ? <span>Streaming is currently available for CSV, TSV, TXT, and JSONL only.</span> : null}</div> : null}
               {status === "error" ? <div className="status-message status-error" role="alert">{error}</div> : null}
               {parsed?.kind === "structured" ? <div className="structured-preview"><span className="preview-kicker">Structured data</span><pre>{JSON.stringify(parsed.value, null, 2).slice(0, 2400)}</pre></div> : null}

@@ -43,6 +43,7 @@ export interface DatasetMetadata {
   columnCount?: number;
   encoding?: string;
   delimiter?: string;
+  sheetName?: string;
 }
 
 export interface Dataset {

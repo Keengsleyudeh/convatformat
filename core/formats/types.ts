@@ -23,6 +23,7 @@ export interface FormatDefinition {
 export interface ParseOptions {
   delimiter?: string;
   hasHeader?: boolean;
+  sheetName?: string;
 }
 
 export interface WriteOptions {
@@ -30,6 +31,7 @@ export interface WriteOptions {
   includeHeaders?: boolean;
   pretty?: boolean;
   indent?: number;
+  sheetName?: string;
 }
 
 export interface FormatAdapter {
