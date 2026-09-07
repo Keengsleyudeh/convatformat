@@ -1,6 +1,7 @@
 import { adapters } from "../../converters";
 import { ConversionError } from "../errors";
 import type { FormatId } from "../dataset/types";
+import type { ParsedData } from "../dataset/types";
 import { getCompatibleTargets, isCompatible } from "../formats/compatibility";
 import type { ConversionResult, ParseOptions, WriteOptions } from "../formats/types";
 
@@ -30,11 +31,24 @@ export async function convert(input: ConvertInput): Promise<ConversionResult> {
 
   try {
     const parsed = await sourceAdapter.parse(file, input.parseOptions);
-    const blob = await targetAdapter.write(parsed, input.writeOptions);
-    return { blob, filename: replaceExtension(file.name, targetFormat), mimeType: blob.type, size: blob.size, format: targetFormat };
+    return convertParsedData(parsed, file.name, sourceFormat, targetFormat, input.writeOptions, targetAdapter);
   } catch (cause) {
     if (cause instanceof ConversionError) throw cause;
     throw new ConversionError("UNKNOWN_ERROR", "We couldn't convert this file. Check its contents and try again.", cause);
+  }
+}
+
+export async function convertParsedData(data: ParsedData, filename: string, sourceFormat: FormatId, targetFormat: FormatId, writeOptions?: WriteOptions, targetAdapter = adapters[targetFormat]): Promise<ConversionResult> {
+  if (!isCompatible(sourceFormat, targetFormat)) {
+    throw new ConversionError("UNSUPPORTED_CONVERSION", `This conversion is not available yet. Choose one of: ${getCompatibleTargets(sourceFormat).join(", ") || "no compatible formats"}.`);
+  }
+  if (!targetAdapter) throw new ConversionError("UNSUPPORTED_FORMAT", "This output format is not available yet.");
+  try {
+    const blob = await targetAdapter.write(data, writeOptions);
+    return { blob, filename: replaceExtension(filename, targetFormat), mimeType: blob.type, size: blob.size, format: targetFormat };
+  } catch (cause) {
+    if (cause instanceof ConversionError) throw cause;
+    throw new ConversionError("EXPORT_ERROR", "We couldn't export the active dataset.", cause);
   }
 }
 

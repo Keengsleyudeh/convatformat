@@ -4,7 +4,9 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { adapters } from "../../converters";
 import { getSpreadsheetSheetNames } from "../../converters/xlsx/adapter";
-import { convert, streamConversion } from "../../core/conversion";
+import { convertParsedData, streamConversion } from "../../core/conversion";
+import { applyCleaningOperation } from "../../core/cleaning";
+import type { CleaningHistoryEntry, CleaningOperation } from "../../core/cleaning";
 import { detectFormat } from "../../core/detection";
 import { ConversionError } from "../../core/errors";
 import type { FormatId, ParsedData } from "../../core/dataset/types";
@@ -31,6 +33,10 @@ export default function ConverterWorkspace() {
   const [sourceFormat, setSourceFormat] = useState<FormatId | null>(null);
   const [detectedReason, setDetectedReason] = useState("");
   const [parsed, setParsed] = useState<ParsedData | null>(null);
+  const [originalParsed, setOriginalParsed] = useState<ParsedData | null>(null);
+  const [cleaningHistory, setCleaningHistory] = useState<CleaningHistoryEntry[]>([]);
+  const [cleanColumn, setCleanColumn] = useState("");
+  const [fillValue, setFillValue] = useState("");
   const [targetFormat, setTargetFormat] = useState<FormatId>("json");
   const [delimiter, setDelimiter] = useState(",");
   const [pretty, setPretty] = useState(true);
@@ -47,6 +53,8 @@ export default function ConverterWorkspace() {
     if (!nextFile) return;
     setFile(nextFile);
     setParsed(null);
+    setOriginalParsed(null);
+    setCleaningHistory([]);
     setResult(null);
     setStreamedResult(null);
     setError("");
@@ -64,6 +72,9 @@ export default function ConverterWorkspace() {
       setDetectedReason(detection.reason);
       setTargetFormat(compatible[0] ?? "json");
       setParsed(nextParsed);
+      setOriginalParsed(nextParsed);
+      setCleaningHistory([]);
+      setCleanColumn(nextParsed?.kind === "tabular" ? nextParsed.columns[0]?.name ?? "" : "");
       setSheetNames(nextSheetNames);
       setSelectedSheet(nextSelectedSheet);
       setStatus("ready");
@@ -80,6 +91,9 @@ export default function ConverterWorkspace() {
     try {
       const nextParsed = await adapters[sourceFormat].parse(file, { sheetName });
       setParsed(nextParsed);
+      setOriginalParsed(nextParsed);
+      setCleaningHistory([]);
+      setCleanColumn(nextParsed.kind === "tabular" ? nextParsed.columns[0]?.name ?? "" : "");
       setStatus("ready");
     } catch (cause) {
       setStatus("error");
@@ -112,7 +126,8 @@ export default function ConverterWorkspace() {
           throw cause;
         }
       }
-      const nextResult = await convert({ file, sourceFormat, targetFormat, parseOptions: { delimiter }, writeOptions: { delimiter, pretty } });
+      if (!parsed) throw new ConversionError("INVALID_STRUCTURE", "This file is not ready to export yet.");
+      const nextResult = await convertParsedData(parsed, file.name, sourceFormat, targetFormat, { delimiter, pretty });
       setResult(nextResult);
       setStatus("complete");
     } catch (cause) {
@@ -121,6 +136,26 @@ export default function ConverterWorkspace() {
     } finally {
       conversionController.current = null;
     }
+  }
+
+  function applyOperation(operation: CleaningOperation) {
+    if (!parsed || parsed.kind !== "tabular") return;
+    const cleaningResult = applyCleaningOperation(parsed, operation);
+    setParsed(cleaningResult.dataset);
+    setCleaningHistory((history) => [...history, { operation, affectedRows: cleaningResult.affectedRows, affectedCells: cleaningResult.affectedCells }]);
+    setResult(null);
+    setStreamedResult(null);
+    setError("");
+  }
+
+  function undoCleaning() {
+    if (!originalParsed || originalParsed.kind !== "tabular" || cleaningHistory.length === 0) return;
+    const nextHistory = cleaningHistory.slice(0, -1);
+    const nextDataset = nextHistory.reduce((dataset, entry) => applyCleaningOperation(dataset, entry.operation).dataset, originalParsed);
+    setParsed(nextDataset);
+    setCleaningHistory(nextHistory);
+    setResult(null);
+    setStreamedResult(null);
   }
 
   function cancelConversion() {
@@ -134,6 +169,8 @@ export default function ConverterWorkspace() {
     setSheetNames([]);
     setSelectedSheet("");
     setParsed(null);
+    setOriginalParsed(null);
+    setCleaningHistory([]);
     setResult(null);
     setStreamedResult(null);
     setProgress(0);
@@ -148,6 +185,7 @@ export default function ConverterWorkspace() {
   const isBusy = status === "detecting" || status === "converting";
   const isLargeFile = Boolean(file && file.size > LARGE_FILE_THRESHOLD);
   const largeFileSupported = Boolean(sourceFormat && streamableFormats.includes(sourceFormat) && streamableFormats.includes(targetFormat));
+  const canClean = Boolean(parsed?.kind === "tabular" && !isLargeFile);
 
   return (
     <main className="workspace-shell">
@@ -181,6 +219,7 @@ export default function ConverterWorkspace() {
               {parsed?.kind === "structured" ? <div className="structured-preview"><span className="preview-kicker">Structured data</span><pre>{JSON.stringify(parsed.value, null, 2).slice(0, 2400)}</pre></div> : null}
               {isLargeFile && status === "converting" ? <div className="stream-progress" role="status"><div><strong>Streaming conversion</strong><span>{progress}% of input read</span></div><progress max="100" value={progress} /></div> : null}
               {parsed?.kind === "tabular" ? <div className="preview-wrap"><div className="preview-heading"><div><p className="eyebrow">Dataset preview</p><strong>{parsed.metadata.rowCount?.toLocaleString()} rows · {parsed.metadata.columnCount} columns</strong></div><span>Showing {Math.min(rows.length, 100)} rows</span></div><div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column.id}>{column.name}</th>)}</tr></thead><tbody>{rows.slice(0, 100).map((row, rowIndex) => <tr key={rowIndex}>{columns.map((column) => <td key={column.id}>{displayValue(row[column.name])}</td>)}</tr>)}</tbody></table></div></div> : null}
+              {canClean ? <section className="cleaning-tools" aria-labelledby="cleaning-heading"><div className="cleaning-heading"><div><p className="eyebrow">Clean dataset</p><h3 id="cleaning-heading">Make a safe first pass.</h3></div><button className="quiet-button" type="button" onClick={undoCleaning} disabled={!cleaningHistory.length}>Undo last</button></div><label className="field-label" htmlFor="clean-column">Column</label><select id="clean-column" value={cleanColumn} onChange={(event) => setCleanColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.name}>{column.name}</option>)}</select><div className="cleaning-actions"><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "trim" })}>Trim text</button><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "lowercase" })}>Lowercase</button><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "uppercase" })}>Uppercase</button><button type="button" onClick={() => applyOperation({ type: "drop_missing", column: cleanColumn })}>Drop missing</button><button type="button" onClick={() => applyOperation({ type: "remove_duplicates", keep: "first" })}>Remove duplicates</button></div><div className="fill-control"><input aria-label={`Value for missing ${cleanColumn}`} value={fillValue} onChange={(event) => setFillValue(event.target.value)} placeholder="Fill missing with..." /><button type="button" onClick={() => applyOperation({ type: "fill_missing", column: cleanColumn, value: fillValue })} disabled={!fillValue}>Fill missing</button></div>{cleaningHistory.length ? <ol className="operation-history" aria-label="Cleaning history">{cleaningHistory.map((entry, index) => <li key={`${entry.operation.type}-${index}`}><span>{entry.operation.type.replaceAll("_", " ")}</span><small>{entry.affectedRows.toLocaleString()} rows · {entry.affectedCells.toLocaleString()} cells</small></li>)}</ol> : <p className="cleaning-note">Changes are applied to an active copy. Your original file stays unchanged.</p>}</section> : null}
             </section>
             <section className="workspace-panel conversion-panel">
               <div className="panel-heading"><div><p className="eyebrow">Output</p><h2>Convert to</h2></div><span className="local-badge">Local only</span></div>
@@ -193,7 +232,7 @@ export default function ConverterWorkspace() {
               {status === "complete" && streamedResult ? <div className="status-message status-success" role="status"><strong>Conversion complete</strong><span>{streamedResult.filename} · {streamedResult.rowsWritten.toLocaleString()} rows written directly to disk</span></div> : null}
               {isLargeFile && sourceFormat && !largeFileSupported && status !== "error" ? <div className="status-message status-error" role="alert">Large-file mode does not support this input/output combination yet.</div> : null}
               {status !== "complete" ? <button className={`button ${status === "converting" && isLargeFile ? "button-outline" : "button-primary"} convert-button`} type="button" onClick={() => status === "converting" && isLargeFile ? cancelConversion() : void handleConvert()} disabled={isBusy && !isLargeFile || !targets.length || isLargeFile && !largeFileSupported}>{status === "converting" ? isLargeFile ? "Cancel conversion" : "Converting..." : isLargeFile ? "Convert & save to disk" : "Convert & download"}<span aria-hidden="true">-&gt;</span></button> : <button className="button button-outline convert-button" type="button" onClick={reset}>Convert another file</button>}
-              <p className="panel-note">Conversion happens locally in this browser. Dataset values are not uploaded or stored.</p>
+              <p className="panel-note">Conversion and cleaning happen locally in this browser. Dataset values are not uploaded or stored.</p>
             </section>
           </div>
         )}
