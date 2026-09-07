@@ -292,9 +292,9 @@ export default function ConverterWorkspace() {
       </header>
       <section className="workspace-content section-wrap">
         <div className="workspace-intro">
-          <p className="eyebrow"><span className="eyebrow-dot" /> Local conversion workspace</p>
+          <p className="eyebrow"><span className="eyebrow-dot" /> Conversion workspace</p>
           <h1>Convert your <em>data.</em></h1>
-          <p>Upload one file, choose an output format, and download the result. Your file stays in your browser.</p>
+          <p>Upload one file, choose an output format, and download the result.</p>
         </div>
 
         {!file ? (
@@ -320,7 +320,7 @@ export default function ConverterWorkspace() {
               {canClean ? <section className="cleaning-tools" aria-labelledby="cleaning-heading"><div className="cleaning-heading"><div><p className="eyebrow">Clean dataset</p><h3 id="cleaning-heading">Make a safe first pass.</h3></div><button className="quiet-button" type="button" onClick={undoCleaning} disabled={!cleaningHistory.length}>Undo last</button></div><label className="field-label" htmlFor="clean-column">Column</label><select id="clean-column" value={cleanColumn} onChange={(event) => setCleanColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.name}>{column.name}</option>)}</select><div className="cleaning-actions"><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "trim" })}>Trim text</button><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "lowercase" })}>Lowercase</button><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "uppercase" })}>Uppercase</button><button type="button" onClick={() => applyOperation({ type: "drop_missing", column: cleanColumn })}>Drop missing</button><button type="button" onClick={() => applyOperation({ type: "remove_duplicates", keep: "first" })}>Remove duplicates</button></div><div className="fill-control"><input aria-label={`Value for missing ${cleanColumn}`} value={fillValue} onChange={(event) => setFillValue(event.target.value)} placeholder="Fill missing with..." /><button type="button" onClick={() => applyOperation({ type: "fill_missing", column: cleanColumn, value: fillValue })} disabled={!fillValue}>Fill missing</button></div>{cleaningHistory.length ? <ol className="operation-history" aria-label="Cleaning history">{cleaningHistory.map((entry, index) => <li key={`${entry.operation.type}-${index}`}><span>{entry.operation.type.replaceAll("_", " ")}</span><small>{entry.affectedRows.toLocaleString()} rows · {entry.affectedCells.toLocaleString()} cells</small></li>)}</ol> : <p className="cleaning-note">Changes are applied to an active copy. Your original file stays unchanged.</p>}</section> : null}
             </section>
             <section className="workspace-panel conversion-panel">
-              <div className="panel-heading"><div><p className="eyebrow">Output</p><h2>Convert to</h2></div><span className="local-badge">Local only</span></div>
+              <div className="panel-heading"><div><p className="eyebrow">Output</p><h2>Convert to</h2></div></div>
               <label className="field-label" htmlFor="target-format">Format</label>
               <select id="target-format" value={targetFormat} onChange={(event) => setTargetFormat(event.target.value as FormatId)} disabled={isBusy || !targets.length}>{targets.map((target) => <option key={target} value={target}>{formatRegistry.get(target)?.name}</option>)}</select>
               {(targetFormat === "csv" || targetFormat === "tsv" || targetFormat === "txt") ? <><label className="field-label" htmlFor="delimiter">Delimiter</label><select id="delimiter" value={delimiter} onChange={(event) => setDelimiter(event.target.value)}><option value=",">Comma (,)</option><option value="\t">Tab</option><option value=";">Semicolon (;)</option><option value="|">Pipe (|)</option></select></> : null}
@@ -330,7 +330,7 @@ export default function ConverterWorkspace() {
               {status === "complete" && streamedResult ? <div className="status-message status-success" role="status"><strong>Conversion complete</strong><span>{streamedResult.filename} · {streamedResult.rowsWritten.toLocaleString()} rows written directly to disk</span></div> : null}
               {isLargeFile && sourceFormat && !largeFileSupported && status !== "error" ? <div className="status-message status-error" role="alert">Large-file mode does not support this input/output combination yet.</div> : null}
               {status !== "complete" ? <button className={`button ${status === "converting" && isLargeFile ? "button-outline" : "button-primary"} convert-button`} type="button" onClick={() => status === "converting" && isLargeFile ? cancelConversion() : void handleConvert()} disabled={isBusy && !isLargeFile || !targets.length || isLargeFile && !largeFileSupported}>{status === "converting" ? isLargeFile ? "Cancel conversion" : "Converting..." : isLargeFile ? "Convert & save to disk" : "Convert & download"}<span aria-hidden="true">-&gt;</span></button> : <button className="button button-outline convert-button" type="button" onClick={reset}>Convert another file</button>}
-              <p className="panel-note">Conversion and cleaning happen locally in this browser. Dataset values are not uploaded or stored.</p>
+              <p className="panel-note">Conversion and cleaning happen in this session. Dataset values are not uploaded or stored.</p>
             </section>
           </div>
         )}

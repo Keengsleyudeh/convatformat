@@ -27,7 +27,7 @@ const steps = [
   {
     number: "03",
     title: "Download",
-    text: "Convert locally, then download a clean file ready for your next step.",
+    text: "Convert instantly, then download a clean file ready for your next step.",
   },
 ];
 
@@ -70,17 +70,17 @@ export default function Home() {
       <main id="top">
         <section className="hero section-wrap">
           <div className="hero-copy">
-            <p className="eyebrow"><span className="eyebrow-dot" /> The private data workspace</p>
+            <p className="eyebrow"><span className="eyebrow-dot" /> The dataset workspace</p>
             <h1>Your data.<br /><em>Any format.</em><br />One simple workspace.</h1>
             <p className="hero-lede">
-              Convert, inspect, and prepare the files you use every day - instantly,
-              privately, and entirely in your browser.
+              Convert, inspect, and prepare the files you use every day - instantly
+              and effortlessly.
             </p>
             <div className="hero-actions">
               <a className="button button-primary" href="/app">Start converting <span aria-hidden="true">-&gt;</span></a>
               <a className="text-link" href="#how-it-works">See how it works <span aria-hidden="true">&#8595;</span></a>
             </div>
-            <p className="trust-line"><span aria-hidden="true">&#10003;</span> No account required <span className="trust-separator">|</span> <span aria-hidden="true">&#10003;</span> Files stay on your device</p>
+            <p className="trust-line"><span aria-hidden="true">&#10003;</span> No account required <span className="trust-separator">|</span> <span aria-hidden="true">&#10003;</span> Free to use</p>
           </div>
 
           <div className="hero-visual" aria-label="A visual showing data moving between formats">
@@ -106,7 +106,7 @@ export default function Home() {
             <div className="engine-orb">
               <div className="engine-icon"><span /><span /><span /></div>
               <strong>convert</strong>
-              <small>locally</small>
+              <small>instantly</small>
             </div>
             <span className="visual-caption">one file in</span>
             <span className="visual-caption visual-caption-right">many ways out</span>
@@ -181,10 +181,10 @@ export default function Home() {
           <div className="privacy-copy">
             <p className="eyebrow">Privacy by default</p>
             <h2>Your data <span>stays yours.</span></h2>
-            <p>Files are processed directly in your browser. They do not need to be uploaded to a server or stored in an account. Close the tab, and your data goes with you.</p>
-            <a className="text-link" href="/app">Start privately <span aria-hidden="true">-&gt;</span></a>
+            <p>We designed Convatformat to respect your data by default. It doesn&apos;t need to be stored in an account to get the job done.</p>
+            <a className="text-link" href="/app">Get started <span aria-hidden="true">-&gt;</span></a>
           </div>
-          <div className="privacy-note"><span className="note-line" /><p><strong>Local-first processing</strong><br />No uploads. No accounts. No hidden storage.</p></div>
+          <div className="privacy-note"><span className="note-line" /><p><strong>Built for privacy</strong><br />No accounts. No hidden storage.</p></div>
         </section>
 
         {coffeeUrl ? (
