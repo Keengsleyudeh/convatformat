@@ -22,6 +22,44 @@ const supportedAccept = ".csv,.json,.jsonl,.ndjson,.tsv,.txt,.xlsx,.xls,.yaml,.y
 const LARGE_FILE_THRESHOLD = 250 * 1024 * 1024;
 const streamableFormats: FormatId[] = ["csv", "tsv", "txt", "jsonl"];
 
+function isMissingValue(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+}
+
+function safeFillValue(values: unknown[]): string | number | boolean | null {
+  const presentValues = values.filter((value) => !isMissingValue(value));
+  if (!presentValues.length) return null;
+
+  const numericValues = presentValues.filter((value) => typeof value === "number" && Number.isFinite(value)) as number[];
+  if (numericValues.length === presentValues.length) {
+    const sorted = [...numericValues].sort((left, right) => left - right);
+    const midpoint = Math.floor(sorted.length / 2);
+    if (sorted.length % 2) return sorted[midpoint];
+    return (sorted[midpoint - 1] + sorted[midpoint]) / 2;
+  }
+
+  const booleanValues = presentValues.filter((value) => typeof value === "boolean") as boolean[];
+  if (booleanValues.length === presentValues.length) {
+    const trueCount = booleanValues.filter(Boolean).length;
+    return trueCount >= booleanValues.length - trueCount;
+  }
+
+  const frequency = new Map<string, { value: string; count: number }>();
+  for (const value of presentValues) {
+    if (typeof value !== "string") return null;
+    const key = value;
+    const existing = frequency.get(key);
+    if (existing) {
+      existing.count += 1;
+      continue;
+    }
+    frequency.set(key, { value, count: 1 });
+  }
+
+  if (!frequency.size) return null;
+  return [...frequency.values()].sort((left, right) => right.count - left.count)[0].value;
+}
+
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return "null";
   if (typeof value === "object") return JSON.stringify(value);
@@ -40,6 +78,9 @@ export default function ConverterWorkspace() {
   const [cleanColumn, setCleanColumn] = useState("");
   const [fillValue, setFillValue] = useState("");
   const [qualityReport, setQualityReport] = useState<QualityReport | null>(null);
+  const [issueInspectorOpen, setIssueInspectorOpen] = useState(false);
+  const [issueFilter, setIssueFilter] = useState("all");
+  const [issueColumnFilter, setIssueColumnFilter] = useState("all");
   const [targetFormat, setTargetFormat] = useState<FormatId>("json");
   const [delimiter, setDelimiter] = useState(",");
   const [pretty, setPretty] = useState(true);
@@ -59,6 +100,9 @@ export default function ConverterWorkspace() {
     setOriginalParsed(null);
     setCleaningHistory([]);
     setQualityReport(null);
+    setIssueInspectorOpen(false);
+    setIssueFilter("all");
+    setIssueColumnFilter("all");
     setResult(null);
     setStreamedResult(null);
     setError("");
@@ -173,16 +217,33 @@ export default function ConverterWorkspace() {
   function applySafeFixes() {
     if (!parsed || parsed.kind !== "tabular") return;
     let nextDataset = parsed;
+    const historyEntries: CleaningHistoryEntry[] = [];
+
     const operations: CleaningOperation[] = [{ type: "remove_duplicates", keep: "first" }, ...parsed.columns.map((column) => ({ type: "text_transform" as const, column: column.name, transform: "trim" as const }))];
+
+    for (const column of parsed.columns) {
+      const columnValues = parsed.rows.map((row) => row[column.name]);
+      if (!columnValues.some((value) => isMissingValue(value))) continue;
+      const fillValue = safeFillValue(columnValues);
+      if (fillValue !== null) {
+        operations.push({ type: "fill_missing", column: column.name, value: fillValue });
+      } else {
+        operations.push({ type: "drop_missing", column: column.name });
+      }
+    }
+
     for (const operation of operations) {
       const result = applyCleaningOperation(nextDataset, operation);
       nextDataset = result.dataset;
-      setCleaningHistory((history) => [...history, { operation, affectedRows: result.affectedRows, affectedCells: result.affectedCells }]);
+      historyEntries.push({ operation, affectedRows: result.affectedRows, affectedCells: result.affectedCells });
     }
+
+    setCleaningHistory((history) => [...history, ...historyEntries]);
     setParsed(nextDataset);
     setQualityReport(analyzeDataset(nextDataset));
     setResult(null);
     setStreamedResult(null);
+    setError("");
   }
 
   function reset() {
@@ -195,6 +256,7 @@ export default function ConverterWorkspace() {
     setOriginalParsed(null);
     setCleaningHistory([]);
     setQualityReport(null);
+    setIssueInspectorOpen(false);
     setResult(null);
     setStreamedResult(null);
     setProgress(0);
@@ -211,6 +273,8 @@ export default function ConverterWorkspace() {
   const largeFileSupported = Boolean(sourceFormat && streamableFormats.includes(sourceFormat) && streamableFormats.includes(targetFormat));
   const canClean = Boolean(parsed?.kind === "tabular" && !isLargeFile);
   const visibleAnomalies = qualityReport?.anomalies.slice(0, 12) ?? [];
+  const filteredAnomalies = qualityReport?.anomalies.filter((anomaly) => (issueFilter === "all" || anomaly.kind === issueFilter) && (issueColumnFilter === "all" || anomaly.columnName === issueColumnFilter)) ?? [];
+  const issueColumns = [...new Set((qualityReport?.anomalies ?? []).map((anomaly) => anomaly.columnName).filter((column): column is string => Boolean(column)))];
 
   return (
     <main className="workspace-shell">
@@ -244,7 +308,7 @@ export default function ConverterWorkspace() {
               {parsed?.kind === "structured" ? <div className="structured-preview"><span className="preview-kicker">Structured data</span><pre>{JSON.stringify(parsed.value, null, 2).slice(0, 2400)}</pre></div> : null}
               {isLargeFile && status === "converting" ? <div className="stream-progress" role="status"><div><strong>Streaming conversion</strong><span>{progress}% of input read</span></div><progress max="100" value={progress} /></div> : null}
               {parsed?.kind === "tabular" ? <div className="preview-wrap"><div className="preview-heading"><div><p className="eyebrow">Dataset preview</p><strong>{parsed.metadata.rowCount?.toLocaleString()} rows · {parsed.metadata.columnCount} columns</strong></div><span>Showing {Math.min(rows.length, 100)} rows</span></div><div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column.id}>{column.name}</th>)}</tr></thead><tbody>{rows.slice(0, 100).map((row, rowIndex) => <tr key={rowIndex}>{columns.map((column) => <td key={column.id}>{displayValue(row[column.name])}</td>)}</tr>)}</tbody></table></div></div> : null}
-              {qualityReport ? <section className="quality-panel" aria-labelledby="quality-heading"><div className="quality-heading"><div><p className="eyebrow">Quality check</p><h3 id="quality-heading">Dataset health</h3></div><div className={`quality-score ${qualityReport.score < 70 ? "quality-score-warning" : ""}`}><strong>{qualityReport.score}</strong><span>/100</span></div></div><div className="quality-metrics"><span><strong>{qualityReport.issueCount.toLocaleString()}</strong> issues</span><span><strong>{qualityReport.totalMissing.toLocaleString()}</strong> missing</span><span><strong>{qualityReport.duplicateRows.toLocaleString()}</strong> duplicates</span><span><strong>{qualityReport.outlierCells.toLocaleString()}</strong> outliers</span></div>{visibleAnomalies.length ? <div className="anomaly-list" aria-label="Detected dataset issues">{visibleAnomalies.map((anomaly) => <article className={`anomaly-item anomaly-${anomaly.severity}`} key={anomaly.id}><div><strong>{anomaly.message}</strong><p>{anomaly.explanation}</p></div><span>{anomaly.kind.replaceAll("_", " ")}</span></article>)}</div> : <p className="cleaning-note">No potential issues detected in the current checks.</p>}{qualityReport.anomalies.length > visibleAnomalies.length ? <p className="quality-more">Showing 12 of {qualityReport.anomalies.length} detected signals.</p> : null}{canClean ? <button className="button button-outline safe-fix-button" type="button" onClick={applySafeFixes}>Apply safe fixes</button> : null}</section> : null}
+              {qualityReport ? <section className="quality-panel" aria-labelledby="quality-heading"><div className="quality-heading"><div><p className="eyebrow">Quality check</p><h3 id="quality-heading">Dataset health</h3></div><div className={`quality-score ${qualityReport.score < 70 ? "quality-score-warning" : ""}`}><strong>{qualityReport.score}</strong><span>/100</span></div></div><div className="quality-metrics"><span><strong>{qualityReport.issueCount.toLocaleString()}</strong> issues</span><span><strong>{qualityReport.totalMissing.toLocaleString()}</strong> missing</span><span><strong>{qualityReport.duplicateRows.toLocaleString()}</strong> duplicates</span><span><strong>{qualityReport.outlierCells.toLocaleString()}</strong> outliers</span></div>{visibleAnomalies.length ? <div className="anomaly-list" aria-label="Detected dataset issues">{visibleAnomalies.map((anomaly) => <article className={`anomaly-item anomaly-${anomaly.severity}`} key={anomaly.id}><div><strong>{anomaly.message}</strong><p>{anomaly.explanation}</p></div><span>{anomaly.kind.replaceAll("_", " ")}</span></article>)}</div> : <p className="cleaning-note">No potential issues detected in the current checks.</p>}{qualityReport.anomalies.length > visibleAnomalies.length ? <p className="quality-more">Showing 12 of {qualityReport.anomalies.length} detected signals.</p> : null}<button className="button button-outline inspect-issues-button" type="button" onClick={() => setIssueInspectorOpen((open) => !open)}>{issueInspectorOpen ? "Hide issue details" : `Inspect all ${qualityReport.anomalies.length.toLocaleString()} issues`}</button>{issueInspectorOpen ? <div className="issue-inspector" aria-label="Issue details"><div className="issue-filters"><label htmlFor="issue-type-filter">Type<select id="issue-type-filter" value={issueFilter} onChange={(event) => setIssueFilter(event.target.value)}><option value="all">All types</option><option value="missing">Missing values</option><option value="duplicate">Duplicates</option><option value="outlier">Outliers</option><option value="mixed_type">Mixed types</option><option value="constant">Constant columns</option></select></label><label htmlFor="issue-column-filter">Column<select id="issue-column-filter" value={issueColumnFilter} onChange={(event) => setIssueColumnFilter(event.target.value)}><option value="all">All columns</option>{issueColumns.map((column) => <option key={column} value={column}>{column}</option>)}</select></label></div><p className="issue-inspector-count">Showing {filteredAnomalies.length.toLocaleString()} of {qualityReport.anomalies.length.toLocaleString()} signals</p><div className="issue-table-wrap"><table className="issue-table"><thead><tr><th>Row</th><th>Column</th><th>Value</th><th>Finding</th></tr></thead><tbody>{filteredAnomalies.map((anomaly) => <tr key={anomaly.id}><td>{anomaly.rowNumber ?? "-"}</td><td>{anomaly.columnName ?? "Dataset"}</td><td>{anomaly.value === undefined ? "-" : displayValue(anomaly.value)}</td><td><strong>{anomaly.kind.replaceAll("_", " ")}</strong><span>{anomaly.explanation}</span></td></tr>)}</tbody></table></div></div> : null}{canClean ? <button className="button button-outline safe-fix-button" type="button" onClick={applySafeFixes}>Apply safe fixes</button> : null}</section> : null}
               {canClean ? <section className="cleaning-tools" aria-labelledby="cleaning-heading"><div className="cleaning-heading"><div><p className="eyebrow">Clean dataset</p><h3 id="cleaning-heading">Make a safe first pass.</h3></div><button className="quiet-button" type="button" onClick={undoCleaning} disabled={!cleaningHistory.length}>Undo last</button></div><label className="field-label" htmlFor="clean-column">Column</label><select id="clean-column" value={cleanColumn} onChange={(event) => setCleanColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.name}>{column.name}</option>)}</select><div className="cleaning-actions"><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "trim" })}>Trim text</button><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "lowercase" })}>Lowercase</button><button type="button" onClick={() => applyOperation({ type: "text_transform", column: cleanColumn, transform: "uppercase" })}>Uppercase</button><button type="button" onClick={() => applyOperation({ type: "drop_missing", column: cleanColumn })}>Drop missing</button><button type="button" onClick={() => applyOperation({ type: "remove_duplicates", keep: "first" })}>Remove duplicates</button></div><div className="fill-control"><input aria-label={`Value for missing ${cleanColumn}`} value={fillValue} onChange={(event) => setFillValue(event.target.value)} placeholder="Fill missing with..." /><button type="button" onClick={() => applyOperation({ type: "fill_missing", column: cleanColumn, value: fillValue })} disabled={!fillValue}>Fill missing</button></div>{cleaningHistory.length ? <ol className="operation-history" aria-label="Cleaning history">{cleaningHistory.map((entry, index) => <li key={`${entry.operation.type}-${index}`}><span>{entry.operation.type.replaceAll("_", " ")}</span><small>{entry.affectedRows.toLocaleString()} rows · {entry.affectedCells.toLocaleString()} cells</small></li>)}</ol> : <p className="cleaning-note">Changes are applied to an active copy. Your original file stays unchanged.</p>}</section> : null}
             </section>
             <section className="workspace-panel conversion-panel">

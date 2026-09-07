@@ -1,8 +1,8 @@
-import type { DataType, Dataset, Row } from "../dataset/types";
+import type { CellValue, DataType, Dataset, Row } from "../dataset/types";
 
 export type CleaningOperation =
   | { type: "drop_missing"; column?: string }
-  | { type: "fill_missing"; column: string; value: string }
+  | { type: "fill_missing"; column: string; value: CellValue }
   | { type: "remove_duplicates"; keep: "first" | "last" }
   | { type: "text_transform"; column: string; transform: "trim" | "lowercase" | "uppercase" }
   | { type: "rename_column"; column: string; nextName: string }
