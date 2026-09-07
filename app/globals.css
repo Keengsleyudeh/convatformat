@@ -31,7 +31,23 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-body), sans-serif;
+  font-feature-settings: "tnum" 1;
   margin: 0;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+table, .quality-score, .file-meta {
+  font-variant-numeric: tabular-nums;
 }
 
 a {
@@ -74,6 +90,43 @@ a {
 .header-actions { align-items: center; display: flex; gap: 14px; }
 .coffee-cta { align-items: center; background: #fff3d6; border: 1px solid #f0cf7a; border-radius: 10px; color: #92650f; cursor: pointer; display: inline-flex; font-size: 13px; font-weight: 800; gap: 8px; padding: 11px 15px; transition: background 180ms ease, transform 180ms ease; }
 .coffee-cta:hover { background: #fbe6a8; transform: translateY(-1px); }
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-up-json {
+  from { opacity: 0; transform: translateY(18px) rotate(-4deg); }
+  to { opacity: 1; transform: translateY(0) rotate(-4deg); }
+}
+@keyframes fade-up-csv {
+  from { opacity: 0; transform: translateY(18px) rotate(4deg); }
+  to { opacity: 1; transform: translateY(0) rotate(4deg); }
+}
+@keyframes fade-up-parquet {
+  from { opacity: 0; transform: translateY(18px) rotate(5deg) scale(0.88); }
+  to { opacity: 1; transform: translateY(0) rotate(5deg) scale(0.88); }
+}
+@keyframes float-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes pulse-dot {
+  0%, 100% { box-shadow: 0 0 0 5px rgb(53 208 186 / 12%); }
+  50% { box-shadow: 0 0 0 9px rgb(53 208 186 / 20%); }
+}
+
+.hero-copy .eyebrow { animation: fade-up 640ms ease both; }
+.hero-copy h1 { animation: fade-up 640ms ease 90ms both; }
+.hero-lede { animation: fade-up 640ms ease 180ms both; }
+.hero-actions { animation: fade-up 640ms ease 270ms both; }
+.hero-copy .trust-line { animation: fade-up 640ms ease 360ms both; }
+.eyebrow-dot { animation: pulse-dot 2.6s ease-in-out infinite; }
+.hero-visual .flow-json { animation: fade-up-json 640ms ease 180ms both; }
+.hero-visual .flow-csv { animation: fade-up-csv 640ms ease 320ms both; }
+.hero-visual .flow-parquet { animation: fade-up-parquet 640ms ease 460ms both; }
+.hero-visual .engine-orb { animation: fade-up 640ms ease 240ms both, float-y 5.5s ease-in-out 900ms infinite; }
+.hero-visual .visual-caption { animation: fade-up 640ms ease 540ms both; }
 
 .hero { align-items: center; display: grid; gap: 50px; grid-template-columns: minmax(0, 0.88fr) minmax(440px, 1.12fr); min-height: 650px; padding-bottom: 88px; padding-top: 65px; }
 .hero-copy { padding-bottom: 20px; position: relative; z-index: 1; }
@@ -159,7 +212,11 @@ h2 { color: var(--deep); font-size: clamp(33px, 4vw, 50px); letter-spacing: -0.0
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+  .hero-copy .eyebrow, .hero-copy h1, .hero-lede, .hero-actions, .hero-copy .trust-line, .hero-visual .flow-json, .hero-visual .flow-csv, .hero-visual .flow-parquet, .hero-visual .engine-orb, .hero-visual .visual-caption { opacity: 1; }
+  .hero-visual .flow-json { transform: rotate(-4deg); }
+  .hero-visual .flow-csv { transform: rotate(4deg); }
+  .hero-visual .flow-parquet { transform: rotate(5deg) scale(0.88); }
 }
 
 .workspace-shell { background: #f5f7fc; min-height: 100vh; }
