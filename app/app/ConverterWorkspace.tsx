@@ -67,6 +67,7 @@ function displayValue(value: unknown): string {
 }
 
 export default function ConverterWorkspace() {
+  const coffeeUrl = process.env.NEXT_PUBLIC_COFFEE_URL;
   const inputRef = useRef<HTMLInputElement>(null);
   const conversionController = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -280,7 +281,14 @@ export default function ConverterWorkspace() {
     <main className="workspace-shell">
       <header className="workspace-header section-wrap">
         <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true"><span className="brand-mark-line brand-mark-line-top" /><span className="brand-mark-line brand-mark-line-bottom" /></span><span>Convatformat</span></Link>
-        <Link className="workspace-back" href="/">Back to home <span aria-hidden="true">-&gt;</span></Link>
+        <div className="header-actions">
+          {coffeeUrl ? (
+            <a className="coffee-cta" href={coffeeUrl} target="_blank" rel="noreferrer">
+              <span aria-hidden="true">&#9749;</span> Buy me a coffee
+            </a>
+          ) : null}
+          <Link className="workspace-back" href="/">Back to home <span aria-hidden="true">-&gt;</span></Link>
+        </div>
       </header>
       <section className="workspace-content section-wrap">
         <div className="workspace-intro">
