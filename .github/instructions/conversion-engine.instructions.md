@@ -1,7 +1,11 @@
 ---
 applyTo: "{core,converters,workers,lib}/**/*.{ts,tsx}"
 ---
-# Convatformat conversion engine instructions
+# Convatformat conversion and data-engine instructions
+
+Conversion is one capability inside the broader Convatformat dataset
+workspace. Extend the existing conversion layer for export and interoperability
+features; do not rebuild it when adding profiling, cleaning, SQL, or ML stages.
 
 All conversion follows this pipeline:
 
@@ -12,6 +16,11 @@ Never create separate direct implementations for every format pair when both for
 ## Registry and model
 
 - Keep one central format registry with ID, name, extensions, MIME types, description, icon identifier, capabilities, and adapter loading information.
+- Analytical ingestion, profiling, SQL, filtering, aggregation, transformations,
+	and Parquet workflows should prefer DuckDB-Wasm and Apache Arrow over manual
+	iteration through large JavaScript object arrays.
+- Keep active dataset state separate from the original file and represent
+	cleaning/transformation changes as explicit operations where practical.
 - Use stable format IDs: `csv`, `json`, `jsonl`, `tsv`, `txt`, `xlsx`, `xls`, `parquet`, `feather`, `arrow`, `yaml`, and `xml`.
 - Every format declares capabilities such as read, write, preview, streaming, large-file support, multiple sheets, and binary/text classification.
 - Keep tabular data and structured data distinct. Do not flatten nested JSON, YAML, or XML silently.
@@ -36,3 +45,6 @@ Never create separate direct implementations for every format pair when both for
 - Generate output names by replacing the source extension, not by appending a second extension.
 - Use native Blob/object URL/download APIs and revoke object URLs after use.
 - Use workers for genuinely expensive operations and support cancellation where possible. Use indeterminate progress when exact progress cannot be calculated.
+- Conversion/export should accept meaningful workspace outputs such as the
+	current dataset, cleaned dataset, transformed dataset, filtered result, SQL
+	result, and ML train/validation/test sets without duplicating writers.
