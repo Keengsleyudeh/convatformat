@@ -55,16 +55,9 @@ export default function Home() {
           <a href="#how-it-works">How it works</a>
           <a href="#privacy">Privacy</a>
         </nav>
-        <div className="header-actions">
-          {coffeeUrl ? (
-            <a className="coffee-cta" href={coffeeUrl} target="_blank" rel="noreferrer">
-              <span aria-hidden="true">&#9749;</span> Buy me a coffee
-            </a>
-          ) : null}
-          <a className="header-cta" href="/app">
-            Open app <span aria-hidden="true">-&gt;</span>
-          </a>
-        </div>
+        <a className="header-cta" href="/app">
+          Open app <span aria-hidden="true">-&gt;</span>
+        </a>
       </header>
 
       <main id="top">
