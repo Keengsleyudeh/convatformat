@@ -118,5 +118,6 @@ export function analyzeDataset(dataset: Dataset): QualityReport {
   const duplicateRows = anomalies.filter((anomaly) => anomaly.kind === "duplicate").length;
   const issueCount = anomalies.filter((anomaly) => anomaly.severity !== "info").length;
   const penalty = Math.min(100, (totalMissing / Math.max(dataset.rows.length * Math.max(dataset.columns.length, 1), 1)) * 45 + (duplicateRows / Math.max(dataset.rows.length, 1)) * 30 + Math.min(outlierCells / Math.max(dataset.rows.length, 1), 1) * 25);
-  return { score: Math.max(0, Math.round(100 - penalty)), anomalies, columns, totalMissing, duplicateRows, outlierCells, issueCount };
+  const score = issueCount > 0 ? Math.min(99, Math.max(0, Math.round(100 - penalty))) : 100;
+  return { score, anomalies, columns, totalMissing, duplicateRows, outlierCells, issueCount };
 }
